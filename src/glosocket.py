@@ -2,6 +2,7 @@
 Module fournissant les fonctions d'envoi et de réception
 de messages de taille arbitraire pour les sockets Python.
 """
+
 import socket
 import struct
 
@@ -41,7 +42,7 @@ def send_mesg(dest_soc: socket.socket, message: str) -> None:
     Lève une exception GloSocketError en cas de problème
     de communication.
     """
-    data = message.encode(encoding='utf-8')
+    data = message.encode(encoding="utf-8")
     data_length = struct.pack("!I", len(data))
     try:
         dest_soc.sendall(data_length + data)
@@ -58,10 +59,11 @@ def recv_mesg(source_soc: socket.socket) -> str:
     """
     data_length = _recvall(source_soc, 4)
     try:
-        length, = struct.unpack("!I", data_length)
+        (length,) = struct.unpack("!I", data_length)
     except struct.error as ex:
-        raise GloSocketError("The received data was"
-                             " not the message's length") from ex
+        raise GloSocketError(
+            "The received data was" " not the message's length"
+        ) from ex
 
     data = _recvall(source_soc, length)
-    return data.decode('utf-8')
+    return data.decode("utf-8")

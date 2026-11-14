@@ -2,6 +2,7 @@
 Module fournissant les constantes, énumérations,
 protocoles et gabarits à utiliser pour le TP4.
 """
+
 import enum
 from typing import TypedDict, Union
 import datetime
@@ -40,6 +41,7 @@ class Headers(enum.IntEnum):
     """
     Entête à utiliser
     """
+
     OK = enum.auto()
     ERROR = enum.auto()
     BYE = enum.auto()
@@ -58,17 +60,20 @@ class Headers(enum.IntEnum):
 
 class ErrorPayload(TypedDict, total=True):
     """Payload pour les messages d'erreurs."""
+
     error_message: str
 
 
 class AuthPayload(TypedDict, total=True):
     """Payload pour les requêtes LOGIN/REGISTER."""
+
     username: str
     password: str
 
 
 class EmailContentPayload(TypedDict, total=True):
     """Payload pour les transferts de courriels."""
+
     sender: str
     destination: str
     subject: str
@@ -78,16 +83,19 @@ class EmailContentPayload(TypedDict, total=True):
 
 class EmailListPayload(TypedDict, total=True):
     """Payload pour les consulation de courriel."""
+
     email_list: list[str]
 
 
 class EmailChoicePayload(TypedDict, total=True):
     """Payload pour le choix du courriel à consulter."""
+
     choice: int
 
 
 class StatsPayload(TypedDict, total=True):
     """Payload pour les statistiques."""
+
     count: int
     size: int
 
@@ -96,12 +104,19 @@ class GloMessage(TypedDict, total=False):
     """
     Classe à utiliser pour générer des messages.
 
-    Les classes *Payload correspondent à des entêtes spécifiques
+    Les classes *Payload correspondent à des entêtes spécifiques, mais
     certaines entêtes n'ont pas besoin de payload.
     """
+
     header: Headers
-    payload: Union[ErrorPayload, AuthPayload, EmailContentPayload,
-                   EmailListPayload, EmailChoicePayload, StatsPayload]
+    payload: Union[
+        ErrorPayload,
+        AuthPayload,
+        EmailContentPayload,
+        EmailListPayload,
+        EmailChoicePayload,
+        StatsPayload,
+    ]
 
 
 def get_current_utc_time() -> str:
