@@ -1,7 +1,7 @@
 """\
 GLO-2000 Travail pratique 4 - Client 2026
 Noms et numéros étudiants:
--
+- Yoan Lévesque (537 387 624)
 -
 """
 
@@ -14,6 +14,23 @@ import sys
 
 import glosocket
 import gloutils
+
+
+def _read_choice(prompt: str, minimum: int, maximum: int) -> int:
+    """
+    Fonction utilitaire pour lire un choix de l'utilisateur, le valider et le retourner.
+    """
+    while True:
+        try:
+            choice = int(input(f"{prompt} [{minimum}-{maximum}]: "))
+            if minimum <= choice <= maximum:
+                return choice
+            else:
+                raise ValueError
+        except ValueError:
+            print(
+                f"Choix invalide. Veuillez choisir une valeur dans [{minimum}-{maximum}]."
+            )
 
 
 class Client:
@@ -37,6 +54,62 @@ class Client:
             print(f"Erreur de connexion: {e}")
             sys.exit(1)
 
+    @property
+    def _email_address(self) -> str:
+        """
+        Construit et retourne l'adresse email complète de l'utilisateur courant.
+        Si l'utilisateur n'est pas connecté, retourne une chaîne vide.
+        """
+        if self._username:
+            return f"{self._username}@glo2000.ca"
+        return ""
+
+    def _exchange_message(self, message: gloutils.GloMessage) -> gloutils.GloMessage:
+        """
+        Transmet un message au serveur et récupère la réponse. Si la réponse est un message d'erreur, lève une exception.
+        """
+        # json.dumps convertit le dictionnaire en une chaîne JSON pour respecter
+        # la déclaration de type de la fonction glosocket.send_mesg qui attend un str.
+        glosocket.send_mesg(self._client_socket, json.dumps(message))
+
+        # Récupère la réponse du serveur et la convertit en dictionnaire `gloutils.GloMessage` avec json.loads.
+        response = json.loads(glosocket.recv_mesg(self._client_socket))
+
+        if response["header"] == gloutils.Headers.ERROR:
+            raise ValueError(response["payload"]["error_message"])
+
+        return response
+
+    def _authenticate(self, header: gloutils.Headers) -> None:
+        """
+        Demande un nom d'utilisateur et un mot de passe et les transmet au
+        serveur avec l'entête `header`.
+
+        Si l'authentification est effectuée avec succès, l'attribut `_username`
+        est mis à jour, sinon l'erreur est affichée.
+        """
+        username = input("Entrez un nom d'utilisateur: ")
+        password = getpass.getpass("Entrez un mot de passe: ", echo_char="*")
+
+        # Transmet les informations d'authentification au serveur et récupère la réponse.
+        try:
+            response = self._exchange_message(
+                gloutils.GloMessage(
+                    header=header,
+                    payload=gloutils.AuthPayload(
+                        username=username,
+                        password=password,
+                    ),
+                )
+            )
+        except ValueError as e:
+            print(f"Erreur d'authentification: {e}")
+            return
+
+        if response["header"] == gloutils.Headers.OK:
+            self._username = username
+            print(f"Bienvenue, {self._username} !")
+
     def _register(self) -> None:
         """
         Demande un nom d'utilisateur et un mot de passe et les transmet au
@@ -45,33 +118,7 @@ class Client:
         Si la création du compte s'est effectuée avec succès, l'attribut
         `_username` est mis à jour, sinon l'erreur est affichée.
         """
-        # Prépare le message de connexion avec l'entête `AUTH_LOGIN` et le payload de type `AuthPayload`.
-        username = input("Entrez un nom d'utilisateur: ")
-        password = getpass.getpass("Entrez un mot de passe: ", echo_char="*")
-        message: gloutils.GloMessage = {
-            "header": gloutils.Headers.AUTH_REGISTER,
-            "payload": {
-                "username": username,
-                "password": password,
-            },
-        }
-
-        # Transmet le message au serveur. json.dumps() convertit l'objet `GloMessage` en chaîne JSON
-        # pour respecter la déclaration de la fonction send_mesg().
-        glosocket.send_mesg(self._client_socket, json.dumps(message))
-
-        # Récupère la réponse du serveur. json.loads() reconvertit la chaîne JSON en objet `GloMessage`.
-        response = json.loads(glosocket.recv_mesg(self._client_socket))
-
-        if response["header"] == gloutils.Headers.OK:
-            # La création du compte a réussi, on met à jour l'attribut `_username` pour indiquer que l'utilisateur est connecté.
-            self._username = username
-            print(f"Bienvenue, {self._username} !")
-        elif response["header"] == gloutils.Headers.ERROR:
-            # La création du compte a échoué, on affiche le message d'erreur.
-            print(
-                f"Erreur de création de compte: {response['payload']['error_message']}"
-            )
+        self._authenticate(gloutils.Headers.AUTH_REGISTER)
 
     def _login(self) -> None:
         """
@@ -81,31 +128,7 @@ class Client:
         Si la connexion est effectuée avec succès, l'attribut `_username`
         est mis à jour, sinon l'erreur est affichée.
         """
-        # Prépare le message de connexion avec l'entête `AUTH_LOGIN` et le payload de type `AuthPayload`.
-        username = input("Entrez un nom d'utilisateur: ")
-        password = getpass.getpass("Entrez un mot de passe: ", echo_char="*")
-        message: gloutils.GloMessage = {
-            "header": gloutils.Headers.AUTH_LOGIN,
-            "payload": {
-                "username": username,
-                "password": password,
-            },
-        }
-
-        # Transmet le message au serveur. json.dumps() convertit l'objet `GloMessage` en chaîne JSON
-        # pour respecter la déclaration de la fonction send_mesg().
-        glosocket.send_mesg(self._client_socket, json.dumps(message))
-
-        # Récupère la réponse du serveur. json.loads() reconvertit la chaîne JSON en objet `GloMessage`.
-        response = json.loads(glosocket.recv_mesg(self._client_socket))
-
-        if response["header"] == gloutils.Headers.OK:
-            # La connexion a réussi, on met à jour l'attribut `_username` pour indiquer que l'utilisateur est connecté.
-            self._username = username
-            print(f"Bienvenue, {self._username} !")
-        elif response["header"] == gloutils.Headers.ERROR:
-            # La connexion a échoué, on affiche le message d'erreur.
-            print(f"Erreur de connexion: {response['payload']['error_message']}")
+        self._authenticate(gloutils.Headers.AUTH_LOGIN)
 
     def _quit(self) -> None:
         """
@@ -113,7 +136,8 @@ class Client:
         socket du client.
         """
         glosocket.send_mesg(
-            self._client_socket, json.dumps({"header": gloutils.Headers.BYE})
+            self._client_socket,
+            json.dumps(gloutils.GloMessage(header=gloutils.Headers.BYE)),
         )
         self._client_socket.close()
         print("Déconnexion du serveur.")
@@ -131,6 +155,52 @@ class Client:
         S'il n'y a pas de courriel à lire, l'utilisateur est averti avant de
         retourner au menu principal.
         """
+        # Envoie la demande de lecture de la boîte de réception et récupère la réponse du serveur
+        # qui contient le payload de type `EmailListPayload`.
+        try:
+            response = self._exchange_message(
+                gloutils.GloMessage(header=gloutils.Headers.INBOX_READING_REQUEST)
+            )
+        except ValueError as e:
+            print(f"Erreur lors de la récupération de la liste des courriels: {e}")
+            return
+
+        email_list = response["payload"]["email_list"]
+
+        if not email_list:
+            print("Vous n'avez aucun courriel à lire.")
+            return
+
+        for email_summary in email_list:
+            print(
+                email_summary
+            )  # Format `SUBJECT_DISPLAY` déjà appliqué par le serveur.
+
+        choice = _read_choice("Entrez le numéro du courriel à lire", 1, len(email_list))
+
+        # Envoi de la demande de lecture du courriel et récupération de la réponse du serveur
+        # qui contient le payload de type `EmailContentPayload`.
+        try:
+            response = self._exchange_message(
+                gloutils.GloMessage(
+                    header=gloutils.Headers.INBOX_READING_CHOICE,
+                    payload=gloutils.EmailChoicePayload(choice=choice),
+                )
+            )
+        except ValueError as e:
+            print(f"Erreur lors de la récupération du courriel: {e}")
+            return
+
+        # Affiche le courriel à l'aide du gabarit `EMAIL_DISPLAY`.
+        print(
+            gloutils.EMAIL_DISPLAY.format(
+                sender=response["payload"]["sender"],
+                to=response["payload"]["destination"],
+                subject=response["payload"]["subject"],
+                date=response["payload"]["date"],
+                body=response["payload"]["content"],
+            )
+        )
 
     def _send_email(self) -> None:
         """
@@ -150,6 +220,22 @@ class Client:
 
         Affiche les statistiques à l'aide du gabarit `STATS_DISPLAY`.
         """
+        # Envoie la demande de statistiques et récupère la réponse du serveur
+        # qui contient le payload de type `StatsPayload`.
+        try:
+            response = self._exchange_message(
+                gloutils.GloMessage(header=gloutils.Headers.STATS_REQUEST)
+            )
+        except ValueError as e:
+            print(f"Erreur lors de la récupération des statistiques: {e}")
+            return
+
+        print(
+            gloutils.STATS_DISPLAY.format(
+                count=response["payload"]["count"],
+                size=response["payload"]["size"],
+            )
+        )
 
     def _logout(self) -> None:
         """
@@ -174,25 +260,19 @@ class Client:
                 # Menu d'authentification
                 print(gloutils.CLIENT_AUTH_CHOICE)
 
-                choice = int(input("Entrez votre choix [1-3]: "))
-
                 switcher = {
                     1: self._register,
                     2: self._login,
                     3: self._quit,
                 }
-                switcher.get(
-                    choice,
-                    lambda: print(
-                        "Choix invalide. Veuillez choisir une valeur dans [1-3]."
-                    ),
-                )()
+
+                choice = _read_choice("Entrez votre choix", 1, 3)
+                switcher[choice]()
+
                 should_quit = choice == 3
             else:
                 # Menu principal
                 print(gloutils.CLIENT_USE_CHOICES)
-
-                choice = int(input("Entrez votre choix [1-4]: "))
 
                 switcher = {
                     1: self._read_email,
@@ -200,12 +280,9 @@ class Client:
                     3: self._check_stats,
                     4: self._logout,
                 }
-                switcher.get(
-                    choice,
-                    lambda: print(
-                        "Choix invalide. Veuillez choisir une valeur dans [1-4]."
-                    ),
-                )()
+
+                choice = _read_choice("Entrez votre choix", 1, 4)
+                switcher[choice]()
 
 
 # NE PAS ÉDITER PASSÉ CE POINT
