@@ -23,10 +23,9 @@ def _read_choice(prompt: str, minimum: int, maximum: int) -> int:
     while True:
         try:
             choice = int(input(f"{prompt} [{minimum}-{maximum}]: "))
-            if minimum <= choice <= maximum:
-                return choice
-            else:
+            if not (minimum <= choice <= maximum):
                 raise ValueError
+            return choice
         except ValueError:
             print(
                 f"Choix invalide. Veuillez choisir une valeur dans [{minimum}-{maximum}]."
