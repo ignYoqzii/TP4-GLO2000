@@ -212,6 +212,23 @@ class Client:
 
         Transmet ces informations avec l'entête `EMAIL_SENDING`.
         """
+        destination = input("Entrez l'adresse email du destinataire: ")
+        subject = input("Entrez un sujet: ")
+
+        inputs = []
+        print("Entrez le contenu du courriel, terminez la saisie avec un '.' seul sur une ligne:")
+        while True:
+            input_str = input()
+            if input_str == ".":
+                break
+            inputs.append(input_str)
+
+        message = "\n".join(inputs)
+        if not message:
+            return
+
+        # TODO
+
 
     def _check_stats(self) -> None:
         """
