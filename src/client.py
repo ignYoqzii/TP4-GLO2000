@@ -60,7 +60,7 @@ class Client:
         Si l'utilisateur n'est pas connecté, retourne une chaîne vide.
         """
         if self._username:
-            return f"{self._username}@glo2000.ca"
+            return f"{self._username}@{gloutils.SERVER_DOMAIN}"
         return ""
 
     def _exchange_message(self, message: gloutils.GloMessage) -> gloutils.GloMessage:
@@ -212,7 +212,7 @@ class Client:
 
         Transmet ces informations avec l'entête `EMAIL_SENDING`.
         """
-        mail_to = input("Entrez l'adresse email du destinataire: ")
+        destination = input("Entrez l'adresse email du destinataire: ")
         subject = input("Entrez un sujet: ")
 
         print("Entrez le contenu du courriel (terminez la saisie avec un '.' seul sur une ligne):")
