@@ -46,7 +46,7 @@ class Client:
         self._username: str = ""
         # Prépare et tente la connexion au serveur du socket du client avec IPv4 et TCP.
         # AF_INET = IPv4, SOCK_STREAM = TCP.
-        self._client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._client_socket: socket.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             self._client_socket.connect((destination, gloutils.APP_PORT))
         except socket.error as e:
