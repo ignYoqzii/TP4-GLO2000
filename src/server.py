@@ -10,6 +10,9 @@ import hmac
 import json
 import os
 from pathlib import Path
+from uuid import uuid4
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 import select
 import socket
 import sys
@@ -19,7 +22,12 @@ import gloutils
 
 
 class Server:
-    """Serveur mail @glo2000.ca 2026."""
+    """Serveur mail @glo2000.ca 2026.
+
+    On assume que le serveur reçoit des messages de clients qui respectent le protocole défini dans gloutils.py.
+    """
+
+    EMAIL_FILENAME_TEMPLATE: str = "{date:%Y%m%dT%H%M%SZ}_{uuid}.json" # Format de date ISO 8601.
 
     def __init__(self) -> None:
         """
@@ -36,13 +44,12 @@ class Server:
         # Initialise la liste de sockets clients et le dictionnaire d'utilisateurs connectés.
         self._client_sockets: list[socket.socket] = []
         self._logged_users: dict[socket.socket, str] = {}
-        # Assure que les dossiers de données du serveur existent.
         self._data_directory: Path = (
             Path.home() / "Documents" / gloutils.SERVER_DATA_DIR
         )
-        Path(self._data_directory / gloutils.SERVER_LOST_DIR).mkdir(
-            parents=True, exist_ok=True
-        )
+        # Assure que le dossier de données ainsi que le dossier des courriels
+        # perdus existent, avec `parents=True`.
+        Path(self._lost_emails_directory).mkdir(parents=True, exist_ok=True)
         # Prépare le socket du serveur et le met en mode écoute avec IPv4 et TCP.
         self._server_socket: socket.socket = socket.socket(
             socket.AF_INET, socket.SOCK_STREAM
@@ -118,15 +125,6 @@ class Server:
 
         Une absence de courriel n'est pas une erreur, mais une liste vide.
         """
-        return gloutils.GloMessage()
-
-    def _get_email(
-        self, client_socket: socket.socket, payload: gloutils.EmailChoicePayload
-    ) -> gloutils.GloMessage:
-        """
-        Récupère le contenu de l'email dans le dossier de l'utilisateur associé
-        au socket.
-        """
         username = self._logged_users.get(client_socket)
         # En théorie, cette vérification ne devrait jamais échouer, mais on la fait pour
         # assurer la robustesse du serveur.
@@ -138,32 +136,75 @@ class Server:
                 ),
             )
 
-        choice = payload.get("choice")
-        if type(choice) is not int or choice < 1:
+        email_list: list[str] = []
+        # On parcourt les fichiers de courriels de l'utilisateur, triés du plus récent au plus ancien,
+        # grâce au nom du fichier qui contient la date et l'heure de réception du courriel.
+        for i, email_file in enumerate(
+            sorted(self._user_directory(username).glob("*.json"), reverse=True), start=1
+        ):
+            with open(email_file, "r", encoding="utf-8") as f:
+                try:
+                    email_data = json.load(f)
+                except json.JSONDecodeError:
+                    return gloutils.GloMessage(
+                        header=gloutils.Headers.ERROR,
+                        payload=gloutils.ErrorPayload(
+                            error_message=f"Erreur de lecture du courriel. Le fichier est probablement corrompu."
+                        ),
+                    )
+                email_list.append(
+                    gloutils.SUBJECT_DISPLAY.format(
+                        number=i,
+                        sender=email_data.get("sender", "Inconnu"),
+                        subject=email_data.get("subject", "Sans objet"),
+                        date=email_data.get("date", "Inconnue"),
+                    )
+                )
+
+        return gloutils.GloMessage(
+            header=gloutils.Headers.OK,
+            payload=gloutils.EmailListPayload(email_list=email_list),
+        )
+
+    def _get_email(
+        self, client_socket: socket.socket, payload: gloutils.EmailChoicePayload
+    ) -> gloutils.GloMessage:
+        """
+        Récupère le contenu de l'email dans le dossier de l'utilisateur associé
+        au socket.
+        """
+        username = self._logged_users.get(client_socket)
+        if not username:
             return gloutils.GloMessage(
                 header=gloutils.Headers.ERROR,
                 payload=gloutils.ErrorPayload(
-                    error_message="Choix de courriel invalide."
+                    error_message="Utilisateur non authentifié."
                 ),
             )
 
-        user_directory = self._user_directory(username)
-
-        for index, email_file in enumerate(
-            sorted(user_directory.glob("*.json"), reverse=True), start=1
+        for i, email_file in enumerate(
+            sorted(self._user_directory(username).glob("*.json"), reverse=True), start=1
         ):
-            if index == choice:
+            if i == payload["choice"]:
                 with open(email_file, "r", encoding="utf-8") as f:
-                    email_data = json.load(f)
-                return gloutils.GloMessage(
-                    header=gloutils.Headers.OK,
-                    payload=gloutils.EmailContentPayload(**email_data),
-                )
+                    try:
+                        email_data = json.load(f)
+                    except json.JSONDecodeError:
+                        return gloutils.GloMessage(
+                            header=gloutils.Headers.ERROR,
+                            payload=gloutils.ErrorPayload(
+                                error_message=f"Erreur de lecture du courriel. Le fichier est probablement corrompu."
+                            ),
+                        )
+                    return gloutils.GloMessage(
+                        header=gloutils.Headers.OK,
+                        payload=gloutils.EmailContentPayload(**email_data),
+                    )
 
         return gloutils.GloMessage(
             header=gloutils.Headers.ERROR,
             payload=gloutils.ErrorPayload(
-                error_message="Le courriel demandé n'existe pas."
+                error_message="Le courriel demandé est introuvable."
             ),
         )
 
@@ -181,13 +222,14 @@ class Server:
                 ),
             )
 
-        user_directory = self._user_directory(username)
-
         return gloutils.GloMessage(
             header=gloutils.Headers.OK,
             payload=gloutils.StatsPayload(
-                count=len(list(user_directory.glob("*.json"))),
-                size=sum(f.stat().st_size for f in user_directory.glob("*.json")),
+                count=len(list(self._user_directory(username).glob("*.json"))),
+                size=sum(
+                    f.stat().st_size
+                    for f in self._user_directory(username).glob("*.json")
+                ),
             ),
         )
 
@@ -202,7 +244,46 @@ class Server:
 
         Retourne un message indiquant le succès ou l'échec de l'opération.
         """
-        return gloutils.GloMessage()
+        destination = payload["destination"]
+        if not destination:
+            return gloutils.GloMessage(
+                header=gloutils.Headers.ERROR,
+                payload=gloutils.ErrorPayload(
+                    error_message="L'adresse courriel du destinataire est manquante."
+                ),
+            )
+
+        if not destination.endswith(f"@{gloutils.SERVER_DOMAIN}"):
+            return gloutils.GloMessage(
+                header=gloutils.Headers.ERROR,
+                payload=gloutils.ErrorPayload(
+                    error_message="L'adresse courriel du destinataire est externe au serveur."
+                ),
+            )
+
+        user_directory = self._user_directory(destination.split("@")[0])
+        destination_exists = user_directory.is_dir()
+
+        with open(
+            user_directory if destination_exists else self._lost_emails_directory
+            / self.EMAIL_FILENAME_TEMPLATE.format(
+                date=parsedate_to_datetime(payload["date"]).astimezone(timezone.utc),
+                uuid=uuid4().hex,
+            ),
+            "w",
+            encoding="utf-8",
+        ) as f:
+            json.dump(payload, f, ensure_ascii=False, indent=4)
+
+        if not destination_exists:
+            return gloutils.GloMessage(
+                header=gloutils.Headers.ERROR,
+                payload=gloutils.ErrorPayload(
+                    error_message="L'adresse courriel du destinataire n'existe pas. Le courriel a été placé dans le dossier des courriels perdus."
+                ),
+            )
+
+        return gloutils.GloMessage(header=gloutils.Headers.OK)
 
     def run(self):
         """Point d'entrée du serveur."""
