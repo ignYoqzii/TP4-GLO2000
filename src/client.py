@@ -212,6 +212,8 @@ class Client:
 
         Transmet ces informations avec l'entête `EMAIL_SENDING`.
         """
+
+        # ---- Récupérer les informations du courriel
         destination = input("Entrez l'adresse email du destinataire: ")
         subject = input("Entrez un sujet: ")
 
@@ -226,7 +228,22 @@ class Client:
             print("Le corps du message ne peut pas être vide. Retour au menu principal.")
             return
 
-        # TODO
+        currentTime = gloutils.get_current_utc_time()
+
+        try:
+            response = self._exchange_message(gloutils.GloMessage(
+                                                header=gloutils.Headers.EMAIL_SENDING,
+                                                payload=gloutils.EmailContentPayload(
+                                                    sender=self._email_address,
+                                                    destination=destination,
+                                                    subject=subject,
+                                                    date=currentTime,
+                                                    content=body
+                                                )
+                                            ))
+        except ValueError as e:
+            print(f"Erreur lors de l'envoi du courriel : {e}")
+            return
 
 
     def _check_stats(self) -> None:
