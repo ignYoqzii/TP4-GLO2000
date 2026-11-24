@@ -46,7 +46,9 @@ class Client:
         self._username: str = ""
         # Prépare et tente la connexion au serveur du socket du client avec IPv4 et TCP.
         # AF_INET = IPv4, SOCK_STREAM = TCP.
-        self._client_socket: socket.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._client_socket: socket.socket = socket.socket(
+            socket.AF_INET, socket.SOCK_STREAM
+        )
         try:
             self._client_socket.connect((destination, gloutils.APP_PORT))
         except socket.error as e:
@@ -213,38 +215,40 @@ class Client:
         Transmet ces informations avec l'entête `EMAIL_SENDING`.
         """
 
-        # ---- Récupérer les informations du courriel
+        # Récupérer les informations du courriel
         destination = input("Entrez l'adresse email du destinataire: ")
         subject = input("Entrez un sujet: ")
-
-        print("Entrez le contenu du courriel (terminez la saisie avec un '.' seul sur une ligne):")
+        print(
+            "Entrez le contenu du courriel (terminez la saisie avec un '.' seul sur une ligne):"
+        )
         body = ""
         buffer = ""
-        while (buffer != ".\n"):
+        while buffer != ".\n":
             body += buffer
             buffer = input() + "\n"
 
         if not body.strip():
-            print("Le corps du message ne peut pas être vide. Retour au menu principal.")
+            print(
+                "Le corps du message ne peut pas être vide. Retour au menu principal."
+            )
             return
 
-        currentTime = gloutils.get_current_utc_time()
-
         try:
-            response = self._exchange_message(gloutils.GloMessage(
-                                                header=gloutils.Headers.EMAIL_SENDING,
-                                                payload=gloutils.EmailContentPayload(
-                                                    sender=self._email_address,
-                                                    destination=destination,
-                                                    subject=subject,
-                                                    date=currentTime,
-                                                    content=body
-                                                )
-                                            ))
+            self._exchange_message(
+                gloutils.GloMessage(
+                    header=gloutils.Headers.EMAIL_SENDING,
+                    payload=gloutils.EmailContentPayload(
+                        sender=self._email_address,
+                        destination=destination,
+                        subject=subject,
+                        date=gloutils.get_current_utc_time(),
+                        content=body,
+                    ),
+                )
+            )
         except ValueError as e:
             print(f"Erreur lors de l'envoi du courriel : {e}")
             return
-
 
     def _check_stats(self) -> None:
         """

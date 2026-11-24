@@ -27,7 +27,9 @@ class Server:
     On assume que le serveur reçoit des messages de clients qui respectent le protocole défini dans gloutils.py.
     """
 
-    EMAIL_FILENAME_TEMPLATE: str = "{date:%Y%m%dT%H%M%SZ}_{uuid}.json" # Format de date ISO 8601.
+    EMAIL_FILENAME_TEMPLATE: str = (
+        "{date:%Y%m%dT%H%M%SZ}_{uuid}.json"  # Format de date ISO 8601.
+    )
 
     def __init__(self) -> None:
         """
@@ -182,6 +184,15 @@ class Server:
                 ),
             )
 
+        choice = payload.get("choice", None)
+        if type(choice) is not int or choice < 1:
+            return gloutils.GloMessage(
+                header=gloutils.Headers.ERROR,
+                payload=gloutils.ErrorPayload(
+                    error_message="Le choix du courriel demandé est invalide."
+                ),
+            )
+
         for i, email_file in enumerate(
             sorted(self._user_directory(username).glob("*.json"), reverse=True), start=1
         ):
@@ -265,10 +276,16 @@ class Server:
         destination_exists = user_directory.is_dir()
 
         with open(
-            user_directory if destination_exists else self._lost_emails_directory
-            / self.EMAIL_FILENAME_TEMPLATE.format(
-                date=parsedate_to_datetime(payload["date"]).astimezone(timezone.utc),
-                uuid=uuid4().hex,
+            (
+                user_directory
+                if destination_exists
+                else self._lost_emails_directory
+                / self.EMAIL_FILENAME_TEMPLATE.format(
+                    date=parsedate_to_datetime(payload["date"]).astimezone(
+                        timezone.utc
+                    ),
+                    uuid=uuid4().hex,
+                )
             ),
             "w",
             encoding="utf-8",
