@@ -58,7 +58,7 @@ class Server:
         )
         try:
             self._server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            self._server_socket.bind(("localhost", gloutils.SERVER_PORT))
+            self._server_socket.bind(("localhost", gloutils.APP_PORT))
             self._server_socket.listen()
         except socket.error as e:
             print(f"Erreur lors de la configuration du socket du serveur: {e}")
@@ -101,6 +101,31 @@ class Server:
         associe le socket au nouvel l'utilisateur et retourne un succès,
         sinon retourne un message d'erreur.
         """
+        errors = []
+
+        if not payload["username"].isalnum():
+            errors.append("Le nom d'utilisateur est invalide.")
+
+        # TODO User doesnt already exists
+
+        # TODO Password is safe enough
+
+        if errors:
+            return gloutils.GloMessage(header=gloutils.Headers.ERROR,
+                                       payload=gloutils.ErrorPayload(error_message="\n".join(errors)))
+
+        os.mkdir(path=gloutils.SERVER_DATA_DIR + "/" + payload["username"])
+
+        hashed_password = hashlib.sha3_512(payload["password"].encode()).hexdigest()
+
+        with open(gloutils.SERVER_DATA_DIR + "/" + payload["username"] + "/" + gloutils.PASSWORD_FILENAME, "w") as file:
+            file.write(hashed_password)
+
+        message = gloutils.GloMessage(header=gloutils.Headers.OK)
+        self._logged_users[client_socket] = payload["username"]
+        return message
+
+
         return gloutils.GloMessage()
 
     def _login(
@@ -112,7 +137,19 @@ class Server:
         Si les identifiants sont valides, associe le socket à l'utilisateur et
         retourne un succès, sinon retourne un message d'erreur.
         """
-        return gloutils.GloMessage()
+        if not os.path.exists(gloutils.SERVER_DATA_DIR + "/" + payload["username"]):
+            error_message = gloutils.GloMessage(header=gloutils.Headers.ERROR,
+                                                payload=gloutils.ErrorPayload(error_message="Nom d'utilisateur ou mot de passe invalide."))
+
+        with open(gloutils.SERVER_DATA_DIR + "/" + payload["username"] + "/" + gloutils.PASSWORD_FILENAME, "r") as file:
+            password_hash = file.read()
+        if password_hash != hashlib.sha3_512(payload["password"].encode()).hexdigest():
+            error_message = gloutils.GloMessage(header=gloutils.Headers.ERROR, payload=gloutils.ErrorPayload(error_message="Nom d'utilisateur ou mot de passe invalide."))
+            return error_message
+
+        message = gloutils.GloMessage(header=gloutils.Headers.OK)
+        self._logged_users[client_socket] = payload["username"] 
+        return message
 
     def _logout(self, client_socket: socket.socket) -> None:
         """Déconnecte un utilisateur."""
@@ -305,11 +342,44 @@ class Server:
     def run(self):
         """Point d'entrée du serveur."""
         waiters = []
+
         while True:
             # Select readable sockets
+            waiters, _, _ = select.select([self._server_socket] + self._client_sockets, [], [])
+
             for waiter in waiters:
                 # Handle sockets
-                pass
+                if waiter == self._server_socket:
+                    self._accept_client()
+
+                try:
+                    message = json.load(glosocket.recv_mesg(waiter))
+                    self._switcher(message, waiter)
+
+                except glosocket.GloSocketError:
+                    self._remove_client(waiter)
+                    continue
+
+    def _switcher(self, message, client_socket):
+        header = gloutils.Headers
+
+        match message["header"]:
+            case header.AUTH_LOGIN:
+                self._login(client_socket, message["payload"])
+            case header.AUTH_LOGOUT:
+                self._logout(client_socket)
+            case header.AUTH_REGISTER:
+                self._create_account(client_socket, message["payload"])
+            case header.INBOX_READING_CHOICE:
+                self._get_email(client_socket, message["payload"])
+            case header.INBOX_READING_REQUEST:
+                self._get_email_list(client_socket)
+            case header.EMAIL_SENDING:
+                self._send_email(message["payload"])
+            case header.STATS_REQUEST:
+                self._get_stats(client_socket)
+
+
 
 
 # NE PAS ÉDITER PASSÉ CE POINT
