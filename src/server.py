@@ -196,7 +196,7 @@ class Server:
         for i, email_file in enumerate(
             sorted(self._user_directory(username).glob("*.json"), reverse=True), start=1
         ):
-            if i == payload["choice"]:
+            if i == choice:
                 with open(email_file, "r", encoding="utf-8") as f:
                     try:
                         email_data = json.load(f)
