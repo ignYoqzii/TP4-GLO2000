@@ -2,7 +2,7 @@
 GLO-2000 Travail pratique 4 - Serveur 2026
 Noms et numéros étudiants:
 - Yoan Lévesque (537 387 624)
--
+- Philippe Dufour (536 996 324)
 """
 
 import hashlib
