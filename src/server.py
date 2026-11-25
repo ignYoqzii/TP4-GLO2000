@@ -59,7 +59,7 @@ class Server:
         )
         try:
             self._server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            self._server_socket.bind(("localhost", gloutils.APP_PORT))
+            self._server_socket.bind(("127.0.0.1", gloutils.APP_PORT))
             self._server_socket.listen()
         except socket.error as e:
             print(f"Erreur lors de la configuration du socket du serveur: {e}")
@@ -140,14 +140,18 @@ class Server:
         username = payload.get("username", "").lower()
         password = payload.get("password", "")
 
-        is_username_valid = username or self._user_directory(username).is_dir()
+        is_username_valid = username and self._user_directory(username).is_dir()
+
+        if not is_username_valid:
+            raise ValueError("Nom d'utilisateur ou mot de passe incorrect.")
+
         with open(self._user_directory(username) / gloutils.PASSWORD_FILENAME, "r") as file:
             try:
                 is_password_valid = file.read() == hashlib.sha3_512(password.encode()).hexdigest()
             except (IOError, ValueError):
                 raise ValueError("Une erreur est survenue.")
 
-        if not is_username_valid or not is_password_valid:
+        if not is_password_valid:
             raise ValueError("Nom d'utilisateur ou mot de passe incorrect.")
 
         # L'utilisateur est maintenant connecté.
@@ -312,11 +316,13 @@ class Server:
                     reply = self._send_email(message["payload"])
                 case gloutils.Headers.STATS_REQUEST:
                     reply = self._get_stats(client_socket)
+                case _:
+                    reply = None
         except ValueError as e:
             reply = gloutils.GloMessage(
                 header=gloutils.Headers.ERROR,
                 payload=gloutils.ErrorPayload(
-                    error_message=e
+                    error_message=str(e)
                 )
             )
 
@@ -335,11 +341,11 @@ class Server:
                 # Gère le socket en attente.
                 if waiter_socket == self._server_socket:
                     self._accept_client()
+                    continue
 
                 try:
-                    message = json.load(glosocket.recv_mesg(waiter_socket))
+                    message = json.loads(glosocket.recv_mesg(waiter_socket))
                     self._switcher(message, waiter_socket)
-
                 except glosocket.GloSocketError:
                     self._remove_client(waiter_socket)
                     continue
