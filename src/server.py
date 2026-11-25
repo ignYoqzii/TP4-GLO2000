@@ -114,13 +114,17 @@ class Server:
             raise ValueError("Ce nom d'utilisateur est déjà utilisé.")
 
         # Vérifie que le mot de passe est robuste.
-        if not password or not re.match(r"^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).{10,}$", password):
+        if not password or not re.match(
+            r"^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).{10,}$", password
+        ):
             raise ValueError("Le mot de passe n'est pas assez sécurisé.")
 
         # Créer le dossier de l'utilisateur.
         self._user_directory(username).mkdir()
 
-        with open(self._user_directory(username) / gloutils.PASSWORD_FILENAME, "w") as file:
+        with open(
+            self._user_directory(username) / gloutils.PASSWORD_FILENAME, "w"
+        ) as file:
             file.write(hashlib.sha3_512(password.encode()).hexdigest())
 
         # L'utilisateur est maintenant connecté.
@@ -145,9 +149,13 @@ class Server:
         if not is_username_valid:
             raise ValueError("Nom d'utilisateur ou mot de passe incorrect.")
 
-        with open(self._user_directory(username) / gloutils.PASSWORD_FILENAME, "r") as file:
+        with open(
+            self._user_directory(username) / gloutils.PASSWORD_FILENAME, "r"
+        ) as file:
             try:
-                is_password_valid = file.read() == hashlib.sha3_512(password.encode()).hexdigest()
+                is_password_valid = (
+                    file.read() == hashlib.sha3_512(password.encode()).hexdigest()
+                )
             except (IOError, ValueError):
                 raise ValueError("Une erreur est survenue.")
 
@@ -188,7 +196,9 @@ class Server:
                 try:
                     email_data = json.load(f)
                 except json.JSONDecodeError:
-                    raise ValueError("Erreur de lecture du courriel. Le fichier est probablement corrompu.")
+                    raise ValueError(
+                        "Erreur de lecture du courriel. Le fichier est probablement corrompu."
+                    )
                 email_list.append(
                     gloutils.SUBJECT_DISPLAY.format(
                         number=i,
@@ -226,7 +236,9 @@ class Server:
                     try:
                         email_data = json.load(f)
                     except json.JSONDecodeError:
-                        raise ValueError("Erreur de lecture du courriel. Le fichier est probablement corrompu.")
+                        raise ValueError(
+                            "Erreur de lecture du courriel. Le fichier est probablement corrompu."
+                        )
                     return gloutils.GloMessage(
                         header=gloutils.Headers.OK,
                         payload=gloutils.EmailContentPayload(**email_data),
@@ -271,16 +283,21 @@ class Server:
             raise ValueError("Le destinataire ne peut pas être vide.")
 
         if not destination.endswith(f"@{gloutils.SERVER_DOMAIN}"):
-            raise ValueError("L'adresse courriel du destinataire est externe au serveur.")
+            raise ValueError(
+                "L'adresse courriel du destinataire est externe au serveur."
+            )
 
-        user_directory = self._user_directory(destination.split("@")[0])
+        username = destination.split("@")[0]
+
+        if not username:
+            raise ValueError("Le destinataire ne peut pas être vide.")
+
+        user_directory = self._user_directory(username)
         destination_exists = user_directory.is_dir()
 
         with open(
             (
-                user_directory
-                if destination_exists
-                else self._lost_emails_directory
+                (user_directory if destination_exists else self._lost_emails_directory)
                 / self.EMAIL_FILENAME_TEMPLATE.format(
                     date=parsedate_to_datetime(payload["date"]).astimezone(
                         timezone.utc
@@ -294,7 +311,9 @@ class Server:
             json.dump(payload, f, ensure_ascii=False, indent=4)
 
         if not destination_exists:
-            raise ValueError("L'adresse courriel du destinataire n'existe pas. Le courriel a été placé dans le dossier des courriels perdus.")
+            raise ValueError(
+                "L'adresse courriel du destinataire n'existe pas. Le courriel a été placé dans le dossier des courriels perdus."
+            )
 
         return gloutils.GloMessage(header=gloutils.Headers.OK)
 
@@ -321,9 +340,7 @@ class Server:
         except ValueError as e:
             reply = gloutils.GloMessage(
                 header=gloutils.Headers.ERROR,
-                payload=gloutils.ErrorPayload(
-                    error_message=str(e)
-                )
+                payload=gloutils.ErrorPayload(error_message=str(e)),
             )
 
         if reply:
@@ -335,7 +352,9 @@ class Server:
 
         while True:
             # Sélectionne les sockets prêts à être lus.
-            waiters_socket, _, _ = select.select([self._server_socket] + self._client_sockets, [], [])
+            waiters_socket, _, _ = select.select(
+                [self._server_socket] + self._client_sockets, [], []
+            )
 
             for waiter_socket in waiters_socket:
                 # Gère le socket en attente.
@@ -349,8 +368,6 @@ class Server:
                 except glosocket.GloSocketError:
                     self._remove_client(waiter_socket)
                     continue
-
-
 
 
 # NE PAS ÉDITER PASSÉ CE POINT
