@@ -61,6 +61,7 @@ class Server:
             self._server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self._server_socket.bind(("127.0.0.1", gloutils.APP_PORT))
             self._server_socket.listen()
+            print("Serveur en écoute...")
         except socket.error as e:
             print(f"Erreur lors de la configuration du socket du serveur: {e}")
             sys.exit(1)

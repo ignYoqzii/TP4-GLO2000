@@ -246,6 +246,7 @@ class Client:
                     ),
                 )
             )
+            print("Courriel envoyé avec succès !")
         except ValueError as e:
             print(f"Erreur lors de l'envoi du courriel : {e}")
             return
