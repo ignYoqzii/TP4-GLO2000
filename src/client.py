@@ -90,7 +90,7 @@ class Client:
         est mis à jour, sinon l'erreur est affichée.
         """
         username = input("Entrez un nom d'utilisateur: ")
-        password = getpass.getpass("Entrez un mot de passe: ", echo_char="*")
+        password = getpass.getpass("Entrez un mot de passe: ")
 
         # Transmet les informations d'authentification au serveur et récupère la réponse.
         try:
