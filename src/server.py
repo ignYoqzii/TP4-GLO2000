@@ -7,6 +7,7 @@ Noms et numéros étudiants:
 
 import hashlib
 import hmac
+import re
 import json
 import os
 from pathlib import Path
@@ -101,32 +102,31 @@ class Server:
         associe le socket au nouvel l'utilisateur et retourne un succès,
         sinon retourne un message d'erreur.
         """
-        errors = []
+        username = payload.get("username", "").lower()
+        password = payload.get("password")
 
-        if not payload["username"].isalnum():
-            errors.append("Le nom d'utilisateur est invalide.")
+        # Vérifie que le nom d'utilisateur ne contient pas de caractères alphanumériques.
+        if not username or not username.isalnum():
+            raise ValueError("Le nom d'utilisateur est invalide.")
 
-        # TODO User doesnt already exists
+        # Vérifie que le nom d'utilisateur n'existe pas déjà.
+        if self._user_directory(username).is_dir():
+            raise ValueError("Ce nom d'utilisateur est déjà utilisé.")
 
-        # TODO Password is safe enough
+        # Vérifie que le mot de passe est robuste.
+        if not password or not re.match(r"^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).{10,}$", password):
+            raise ValueError("Le mot de passe n'est pas assez sécurisé.")
 
-        if errors:
-            return gloutils.GloMessage(header=gloutils.Headers.ERROR,
-                                       payload=gloutils.ErrorPayload(error_message="\n".join(errors)))
+        # Créer le dossier de l'utilisateur.
+        self._user_directory(username).mkdir()
 
-        os.mkdir(path=gloutils.SERVER_DATA_DIR + "/" + payload["username"])
+        with open(self._user_directory(username) / gloutils.PASSWORD_FILENAME, "w") as file:
+            file.write(hashlib.sha3_512(password.encode()).hexdigest())
 
-        hashed_password = hashlib.sha3_512(payload["password"].encode()).hexdigest()
+        # L'utilisateur est maintenant connecté.
+        self._logged_users[client_socket] = username
 
-        with open(gloutils.SERVER_DATA_DIR + "/" + payload["username"] + "/" + gloutils.PASSWORD_FILENAME, "w") as file:
-            file.write(hashed_password)
-
-        message = gloutils.GloMessage(header=gloutils.Headers.OK)
-        self._logged_users[client_socket] = payload["username"]
-        return message
-
-
-        return gloutils.GloMessage()
+        return gloutils.GloMessage(header=gloutils.Headers.OK)
 
     def _login(
         self, client_socket: socket.socket, payload: gloutils.AuthPayload
@@ -137,19 +137,23 @@ class Server:
         Si les identifiants sont valides, associe le socket à l'utilisateur et
         retourne un succès, sinon retourne un message d'erreur.
         """
-        if not os.path.exists(gloutils.SERVER_DATA_DIR + "/" + payload["username"]):
-            error_message = gloutils.GloMessage(header=gloutils.Headers.ERROR,
-                                                payload=gloutils.ErrorPayload(error_message="Nom d'utilisateur ou mot de passe invalide."))
+        username = payload.get("username", "").lower()
+        password = payload.get("password", "")
 
-        with open(gloutils.SERVER_DATA_DIR + "/" + payload["username"] + "/" + gloutils.PASSWORD_FILENAME, "r") as file:
-            password_hash = file.read()
-        if password_hash != hashlib.sha3_512(payload["password"].encode()).hexdigest():
-            error_message = gloutils.GloMessage(header=gloutils.Headers.ERROR, payload=gloutils.ErrorPayload(error_message="Nom d'utilisateur ou mot de passe invalide."))
-            return error_message
+        is_username_valid = username or self._user_directory(username).is_dir()
+        with open(self._user_directory(username) / gloutils.PASSWORD_FILENAME, "r") as file:
+            try:
+                is_password_valid = file.read() == hashlib.sha3_512(password.encode()).hexdigest()
+            except (IOError, ValueError):
+                raise ValueError("Une erreur est survenue.")
 
-        message = gloutils.GloMessage(header=gloutils.Headers.OK)
-        self._logged_users[client_socket] = payload["username"] 
-        return message
+        if not is_username_valid or not is_password_valid:
+            raise ValueError("Nom d'utilisateur ou mot de passe incorrect.")
+
+        # L'utilisateur est maintenant connecté.
+        self._logged_users[client_socket] = username
+
+        return gloutils.GloMessage(header=gloutils.Headers.OK)
 
     def _logout(self, client_socket: socket.socket) -> None:
         """Déconnecte un utilisateur."""
@@ -168,12 +172,7 @@ class Server:
         # En théorie, cette vérification ne devrait jamais échouer, mais on la fait pour
         # assurer la robustesse du serveur.
         if not username:
-            return gloutils.GloMessage(
-                header=gloutils.Headers.ERROR,
-                payload=gloutils.ErrorPayload(
-                    error_message="Utilisateur non authentifié."
-                ),
-            )
+            raise ValueError("Utilisateur non authentifié.")
 
         email_list: list[str] = []
         # On parcourt les fichiers de courriels de l'utilisateur, triés du plus récent au plus ancien,
@@ -185,12 +184,7 @@ class Server:
                 try:
                     email_data = json.load(f)
                 except json.JSONDecodeError:
-                    return gloutils.GloMessage(
-                        header=gloutils.Headers.ERROR,
-                        payload=gloutils.ErrorPayload(
-                            error_message=f"Erreur de lecture du courriel. Le fichier est probablement corrompu."
-                        ),
-                    )
+                    raise ValueError("Erreur de lecture du courriel. Le fichier est probablement corrompu.")
                 email_list.append(
                     gloutils.SUBJECT_DISPLAY.format(
                         number=i,
@@ -214,21 +208,11 @@ class Server:
         """
         username = self._logged_users.get(client_socket)
         if not username:
-            return gloutils.GloMessage(
-                header=gloutils.Headers.ERROR,
-                payload=gloutils.ErrorPayload(
-                    error_message="Utilisateur non authentifié."
-                ),
-            )
+            raise ValueError("Utilisateur non authentifié.")
 
         choice = payload.get("choice", None)
         if type(choice) is not int or choice < 1:
-            return gloutils.GloMessage(
-                header=gloutils.Headers.ERROR,
-                payload=gloutils.ErrorPayload(
-                    error_message="Le choix du courriel demandé est invalide."
-                ),
-            )
+            raise ValueError("Le choix du courriel demandé est invalide.")
 
         for i, email_file in enumerate(
             sorted(self._user_directory(username).glob("*.json"), reverse=True), start=1
@@ -238,23 +222,14 @@ class Server:
                     try:
                         email_data = json.load(f)
                     except json.JSONDecodeError:
-                        return gloutils.GloMessage(
-                            header=gloutils.Headers.ERROR,
-                            payload=gloutils.ErrorPayload(
-                                error_message=f"Erreur de lecture du courriel. Le fichier est probablement corrompu."
-                            ),
-                        )
+                        raise ValueError("Erreur de lecture du courriel. Le fichier est probablement corrompu.")
                     return gloutils.GloMessage(
                         header=gloutils.Headers.OK,
                         payload=gloutils.EmailContentPayload(**email_data),
                     )
 
-        return gloutils.GloMessage(
-            header=gloutils.Headers.ERROR,
-            payload=gloutils.ErrorPayload(
-                error_message="Le courriel demandé est introuvable."
-            ),
-        )
+        # Si le courriel n'a pas été trouvé, on retourne une erreur.
+        raise ValueError("Le courriel demandé est introuvable.")
 
     def _get_stats(self, client_socket: socket.socket) -> gloutils.GloMessage:
         """
@@ -263,12 +238,7 @@ class Server:
         """
         username = self._logged_users.get(client_socket)
         if not username:
-            return gloutils.GloMessage(
-                header=gloutils.Headers.ERROR,
-                payload=gloutils.ErrorPayload(
-                    error_message="Utilisateur non authentifié."
-                ),
-            )
+            raise ValueError("Utilisateur non authentifié.")
 
         return gloutils.GloMessage(
             header=gloutils.Headers.OK,
@@ -292,22 +262,12 @@ class Server:
 
         Retourne un message indiquant le succès ou l'échec de l'opération.
         """
-        destination = payload["destination"]
+        destination = payload.get("destination", "")
         if not destination:
-            return gloutils.GloMessage(
-                header=gloutils.Headers.ERROR,
-                payload=gloutils.ErrorPayload(
-                    error_message="L'adresse courriel du destinataire est manquante."
-                ),
-            )
+            raise ValueError("Le destinataire ne peut pas être vide.")
 
         if not destination.endswith(f"@{gloutils.SERVER_DOMAIN}"):
-            return gloutils.GloMessage(
-                header=gloutils.Headers.ERROR,
-                payload=gloutils.ErrorPayload(
-                    error_message="L'adresse courriel du destinataire est externe au serveur."
-                ),
-            )
+            raise ValueError("L'adresse courriel du destinataire est externe au serveur.")
 
         user_directory = self._user_directory(destination.split("@")[0])
         destination_exists = user_directory.is_dir()
@@ -330,54 +290,59 @@ class Server:
             json.dump(payload, f, ensure_ascii=False, indent=4)
 
         if not destination_exists:
-            return gloutils.GloMessage(
-                header=gloutils.Headers.ERROR,
-                payload=gloutils.ErrorPayload(
-                    error_message="L'adresse courriel du destinataire n'existe pas. Le courriel a été placé dans le dossier des courriels perdus."
-                ),
-            )
+            raise ValueError("L'adresse courriel du destinataire n'existe pas. Le courriel a été placé dans le dossier des courriels perdus.")
 
         return gloutils.GloMessage(header=gloutils.Headers.OK)
 
-    def run(self):
+    def _switcher(self, message, client_socket) -> None:
+        """Distributeur des appels au serveur. C'est clean."""
+        try:
+            match message["header"]:
+                case gloutils.Headers.AUTH_LOGIN:
+                    reply = self._login(client_socket, message["payload"])
+                case gloutils.Headers.AUTH_LOGOUT:
+                    reply = self._logout(client_socket)
+                case gloutils.Headers.AUTH_REGISTER:
+                    reply = self._create_account(client_socket, message["payload"])
+                case gloutils.Headers.INBOX_READING_CHOICE:
+                    reply = self._get_email(client_socket, message["payload"])
+                case gloutils.Headers.INBOX_READING_REQUEST:
+                    reply = self._get_email_list(client_socket)
+                case gloutils.Headers.EMAIL_SENDING:
+                    reply = self._send_email(message["payload"])
+                case gloutils.Headers.STATS_REQUEST:
+                    reply = self._get_stats(client_socket)
+        except ValueError as e:
+            reply = gloutils.GloMessage(
+                header=gloutils.Headers.ERROR,
+                payload=gloutils.ErrorPayload(
+                    error_message=e
+                )
+            )
+
+        if reply:
+            glosocket.send_mesg(client_socket, json.dumps(reply))
+
+    def run(self) -> None:
         """Point d'entrée du serveur."""
-        waiters = []
+        waiters_socket = []
 
         while True:
-            # Select readable sockets
-            waiters, _, _ = select.select([self._server_socket] + self._client_sockets, [], [])
+            # Sélectionne les sockets prêts à être lus.
+            waiters_socket, _, _ = select.select([self._server_socket] + self._client_sockets, [], [])
 
-            for waiter in waiters:
-                # Handle sockets
-                if waiter == self._server_socket:
+            for waiter_socket in waiters_socket:
+                # Gère le socket en attente.
+                if waiter_socket == self._server_socket:
                     self._accept_client()
 
                 try:
-                    message = json.load(glosocket.recv_mesg(waiter))
-                    self._switcher(message, waiter)
+                    message = json.load(glosocket.recv_mesg(waiter_socket))
+                    self._switcher(message, waiter_socket)
 
                 except glosocket.GloSocketError:
-                    self._remove_client(waiter)
+                    self._remove_client(waiter_socket)
                     continue
-
-    def _switcher(self, message, client_socket):
-        header = gloutils.Headers
-
-        match message["header"]:
-            case header.AUTH_LOGIN:
-                self._login(client_socket, message["payload"])
-            case header.AUTH_LOGOUT:
-                self._logout(client_socket)
-            case header.AUTH_REGISTER:
-                self._create_account(client_socket, message["payload"])
-            case header.INBOX_READING_CHOICE:
-                self._get_email(client_socket, message["payload"])
-            case header.INBOX_READING_REQUEST:
-                self._get_email_list(client_socket)
-            case header.EMAIL_SENDING:
-                self._send_email(message["payload"])
-            case header.STATS_REQUEST:
-                self._get_stats(client_socket)
 
 
 
